@@ -530,7 +530,7 @@ static bool rnBootConsoleOn(IOPCIDevice *dev) {
     IOPlatformExpert *pe = IOService::getPlatform();
     IODeviceMemory *bar0 = dev->getDeviceMemoryWithRegister(kIOPCIConfigBaseAddress0 + kRNVramBar * 4);
     if (!pe || !bar0 || pe->getConsoleInfo(&v) != kIOReturnSuccess || !v.v_baseAddr) return false;
-    const uint64_t base = static_cast<uint64_t>(bar0->getPhysicalAddress()), at = static_cast<uint64_t>(v.v_baseAddr);
+    const uint64_t base = static_cast<uint64_t>(bar0->getPhysicalAddress()), at = static_cast<uint64_t>(v.v_baseAddr) & ~1ull;   // bit 0 is a flag, see inheritGopPipe()
     return at >= base && at < base + bar0->getLength();
 }
 
@@ -1271,7 +1271,8 @@ bool RedNaviProbe::inheritGopPipe() {
         IOPlatformExpert *pe = getPlatform();
         if (!pe || pe->getConsoleInfo(&v) != kIOReturnSuccess) return fail("no boot console information");
         setProperty("boot-console-phys", static_cast<uint64_t>(v.v_baseAddr), 64);
-        if (static_cast<uint64_t>(v.v_baseAddr) != static_cast<uint64_t>(bar0->getPhysicalAddress()) + off) return fail("surface of pipe 0 is not the boot console");
+        // v_baseAddr has bit 0 set on this machine (0x830000001 for a framebuffer at 0x830000000): mask the flag before comparing
+        if ((static_cast<uint64_t>(v.v_baseAddr) & ~1ull) != static_cast<uint64_t>(bar0->getPhysicalAddress()) + off) return fail("surface of pipe 0 is not the boot console");
     }
     if (s.flipPending || s.earliestMcAddress != s.surfaceMcAddress) return fail("pipe 0 is not scanning out its programmed surface");
     // The frame period, timed over four frames from an edge of the frame counter; at most about 0.3 s at 24 Hz.
