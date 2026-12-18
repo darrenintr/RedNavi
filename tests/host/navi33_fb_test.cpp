@@ -30,6 +30,26 @@ int main() {
     check(offsetof(Mode, refresh) == 8, "the refresh rate comes third");
     check(offsetof(Mode, probeIndex) == 12, "the index of the probe comes last");
 
+    using rn_navi33::fb::fixedGopQueryMode;
+    using rn_navi33::fb::validFixedGopMode;
+    const Mode fixed {1920, 1080, 60, 0};
+    check(validFixedGopMode(fixed, 1920, 1080, 60, 8192), "padded GOP pitch is valid");
+    check(validFixedGopMode(fixed, 1920, 1080, 60, 7680), "minimum GOP pitch is valid");
+    check(!validFixedGopMode(fixed, 1920, 1080, 60, 7676), "short GOP pitch is refused");
+    check(!validFixedGopMode(fixed, 1920, 1080, 60, 8193), "partial pixel pitch is refused");
+    check(!validFixedGopMode(fixed, 1920, 1080, 0, 8192), "zero refresh is refused");
+    check(!validFixedGopMode(fixed, 1920, 720, 60, 8192), "mismatched geometry is refused");
+    const Mode tooWide {UINT32_MAX, 1, 60, 0};
+    check(!validFixedGopMode(tooWide, UINT32_MAX, 1, 60, 8192), "pitch check cannot wrap width");
+    check(fixedGopQueryMode(0, true, 1, 0) == 1, "mode zero asks for the fixed live mode");
+    check(fixedGopQueryMode(1, true, 1, 0) == 1, "the enumerated live mode ID is unchanged");
+    check(fixedGopQueryMode(0, false, 1, 0) == 0, "another display path does not alias mode zero");
+    check(fixedGopQueryMode(0, true, 0, 0) == 0, "missing live mode does not alias mode zero");
+    check(fixedGopQueryMode(0, true, 2, 0) == 0, "a multi-mode display does not alias mode zero");
+    check(fixedGopQueryMode(0, true, 1, 1) == 0, "an out-of-range current mode does not alias mode zero");
+    check(fixedGopQueryMode(2, true, 1, 0) == 2 && fixedGopQueryMode(UINT32_MAX, true, 1, 0) == UINT32_MAX,
+          "nonzero invalid IDs are left for the original query validation");
+
     check(rn_navi33::fb::decide(true, true, true, true) == rn_navi33::fb::kPublishOk,
           "everything in place publishes");
     check(rn_navi33::fb::decide(false, true, true, true) == rn_navi33::fb::kPublishNotNavi33,

@@ -2432,6 +2432,7 @@ void RedNaviProbe::publishFramebuffer() {
 // Unverified on hardware in this form; darrenintr's fork publishes the same properties on an RX 7600 the same way.
 bool RedNaviProbe::inheritGopPipe() {
     namespace dcn = rn_navi33::dcn321;
+    removeProperty("rednavi-rx7600-gop-fixed");
     const auto fail = [this](const char *why) { IOLog("RedNavi: GOP pipe: %s, the boot framebuffer stays\n", why); setProperty("fb-inherit", why); return false; };
     uint32_t b2 = 0, arg = 1;
     if (PE_parse_boot_argn("rednavi_fb", &arg, sizeof(arg)) && arg == 0) return fail("turned off with rednavi_fb=0");
@@ -2525,6 +2526,8 @@ bool RedNaviProbe::inheritGopPipe() {
     if (OSData *t = OSData::withBytes(&selMode, sizeof(selMode))) { setProperty("fb-timing", t); t->release(); }
     setProperty("fb-scanout-phys", static_cast<uint64_t>(bar0->getPhysicalAddress()) + off, 64);
     setProperty("fb-inherit", "GOP pipe 0");
+    if (asic == &kRNAsicNavi33 && board && board->pci_device == 0x7480)
+        setProperty("rednavi-rx7600-gop-fixed", kOSBooleanTrue);
     IOLog("RedNavi: GOP pipe: %ux%u@%u, pitch %u, VRAM 0x%llx (%llu bytes), pixel clock %u kHz\n", m.hactive, m.vactive, m.refresh_hz, selPitch * 4, off, bytes, m.pclk_khz);
     fbReady = true;
     setProperty("rednavi-fb-ready", kOSBooleanTrue);    // last: RedNaviFB matches on it

@@ -143,5 +143,7 @@ The RX 7600 row has `inherit_gop = 1` (`RedNavi/asic_navi33.cpp`). On such a boa
 - It publishes `fb-width`, `fb-height`, `fb-pitch`, `fb-refresh`, `fb-timing`, a one-entry `fb-modes`, `fb-current-mode` 0, `fb-scanout-phys` (BAR0 plus the surface offset), then `rednavi-fb-ready`. `gop-pipe` holds the raw snapshot and `fb-inherit` the outcome (or why it failed). No `cursor-hw`: the cursor stays in software. Mode changes return unsupported, and the pipe has one surface, never flipped.
 - When any check fails, `start()` returns false and IOKit starts the boot framebuffer instead. `rednavi_fb=0` forces that.
 
-Status: built and host-tested; not yet run on an RX 7600 in this form (2026-12-12).
+Status of the upstream GOP work: built and host-tested; not yet run on an RX 7600 in this form (2026-12-12).
+
+The experimental mode-query compatibility patch accepts mode ID 0 as an alias for the current mode in two read-only IOFramebuffer callbacks (mode information and pixel information). The provider must have published a successful RX 7600 GOP handoff and a consistent single mode. Mode enumeration remains one-based and pixel information still uses the real scanout pitch. This does not change EDID, DDC, timing queries, mode setting, or handoff requirements. It is not a confirmed fix for any WindowServer assertion.
 

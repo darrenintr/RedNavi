@@ -23,6 +23,7 @@
 #include <IOKit/graphics/IOFramebuffer.h>
 #include <IOKit/graphics/IOGraphicsInterfaceTypes.h>
 #include <pexpert/pexpert.h>
+#include "../RedNavi/navi33_fb.h"
 
 #define kRNFbMaxModes 32
 
@@ -43,7 +44,8 @@ class AMDRedNaviFB : public IOFramebuffer {
     uint64_t scanoutPhys {0};          // CPU physical address of the surface (BAR0 + offset)
     uint32_t fbWidth {1920}, fbHeight {1080}, fbPitch {7680}, fbRefresh {60};   // the mode on the wire
 
-    struct ModeEntry { uint32_t w, h, refresh, probeIndex; };
+    using ModeEntry = rn_navi33::fb::Mode;
+    bool fixedGopQueryAlias {false};     // latched only from a successful RX 7600 GOP handoff
     ModeEntry modes[kRNFbMaxModes] {};
     uint32_t modeCount {0};
     uint32_t ghostTries {0};
@@ -241,12 +243,17 @@ public:
             return false;
         }
         uint64_t v;
-        if (readNumber(provider, "fb-width", &v)) fbWidth = static_cast<uint32_t>(v);
-        if (readNumber(provider, "fb-height", &v)) fbHeight = static_cast<uint32_t>(v);
-        if (readNumber(provider, "fb-pitch", &v)) fbPitch = static_cast<uint32_t>(v);
-        if (readNumber(provider, "fb-refresh", &v)) fbRefresh = static_cast<uint32_t>(v);
+        bool haveGeometry = true;
+        if (readNumber(provider, "fb-width", &v)) { fbWidth = static_cast<uint32_t>(v); haveGeometry &= v == fbWidth; }
+        else haveGeometry = false;
+        if (readNumber(provider, "fb-height", &v)) { fbHeight = static_cast<uint32_t>(v); haveGeometry &= v == fbHeight; }
+        else haveGeometry = false;
+        if (readNumber(provider, "fb-pitch", &v)) { fbPitch = static_cast<uint32_t>(v); haveGeometry &= v == fbPitch; }
+        else haveGeometry = false;
+        if (readNumber(provider, "fb-refresh", &v)) { fbRefresh = static_cast<uint32_t>(v); haveGeometry &= v == fbRefresh; }
+        else haveGeometry = false;
         uint64_t curIndex = 0;
-        readNumber(provider, "fb-current-mode", &curIndex);
+        const bool haveCurrent = readNumber(provider, "fb-current-mode", &curIndex);
         OSData *list = OSDynamicCast(OSData, provider->getProperty("fb-modes"));
         if (list) {
             modeCount = static_cast<uint32_t>(list->getLength() / sizeof(ModeEntry));
@@ -258,6 +265,11 @@ public:
             modes[0] = {fbWidth, fbHeight, fbRefresh, 0};
             modeCount = 1;
         }
+        fixedGopQueryAlias = provider->getProperty("rednavi-rx7600-gop-fixed") == kOSBooleanTrue &&
+            provider->getProperty("rednavi-fb-ready") == kOSBooleanTrue &&
+            scanoutPhys != 0 && haveGeometry && haveCurrent && list &&
+            list->getLength() == sizeof(ModeEntry) && modeCount == 1 && curIndex == modes[0].probeIndex &&
+            rn_navi33::fb::validFixedGopMode(modes[0], fbWidth, fbHeight, fbRefresh, fbPitch);
         removeBootFramebuffer(provider);
         {   // CoreDisplay maps a framebuffer to a GPU pipe by this property (a real AppleIntelFramebuffer has 0 here for its first display; 0xffff for an offline one): without it WindowServer logs
             // "Unable to find display pipe for IOFB service" and its Metal compositor has no destination for the display ("Unsupported sw composite destination").
@@ -665,6 +677,7 @@ public:
     }
 
     IOReturn getInformationForDisplayMode(IODisplayModeID mode, IODisplayModeInformation *info) APPLE_KEXT_OVERRIDE {
+        if (mode == 0) mode = rn_navi33::fb::fixedGopQueryMode(0, fixedGopQueryAlias, modeCount, curMode);
         if (mode < 1 || static_cast<uint32_t>(mode) > modeCount) return kIOReturnUnsupportedMode;
         const ModeEntry &m = modes[mode - 1];
         bzero(info, sizeof(*info));
@@ -702,6 +715,7 @@ public:
 
     IOReturn getPixelInformation(IODisplayModeID mode, IOIndex depth, IOPixelAperture aperture,
                                  IOPixelInformation *pi) APPLE_KEXT_OVERRIDE {
+        if (mode == 0) mode = rn_navi33::fb::fixedGopQueryMode(0, fixedGopQueryAlias, modeCount, curMode);
         if (mode < 1 || static_cast<uint32_t>(mode) > modeCount || depth != 0 || aperture != kIOFBSystemAperture) return kIOReturnUnsupportedMode;
         const ModeEntry &m = modes[mode - 1];
         bzero(pi, sizeof(*pi));

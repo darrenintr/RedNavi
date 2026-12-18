@@ -26,6 +26,22 @@ struct Mode {
 };
 static_assert(sizeof(Mode) == 16, "the mode list is read as sixteen bytes per mode");
 
+// An inherited 32-bit surface has a single mode and may have padding at the end of each row.
+inline bool validFixedGopMode(const Mode &mode, uint32_t width, uint32_t height,
+                              uint32_t refresh, uint32_t rowBytes) {
+    return width != 0 && height != 0 && refresh != 0 &&
+           mode.w == width && mode.h == height && mode.refresh == refresh &&
+           rowBytes % 4 == 0 && rowBytes / 4 >= width;
+}
+
+// Only a verified fixed GOP display aliases a zero query to its live mode.
+// Keep the advertised IDs one-based and leave mode setting to the caller's existing path.
+inline uint32_t fixedGopQueryMode(uint32_t requested, bool inheritedFixedGop,
+                                  uint32_t count, uint32_t currentIndex) {
+    if (requested == 0 && inheritedFixedGop && count == 1 && currentIndex == 0) return 1;
+    return requested;
+}
+
 // The timing of one mode of the probe's "fb-timing" property (struct rn_mode of edid.h, the mode on the wire),
 // in the units the detailed timing of IOFramebuffer's getTimingInfoForDisplayMode uses.
 struct DetailedTiming {
